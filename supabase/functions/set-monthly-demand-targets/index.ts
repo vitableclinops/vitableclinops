@@ -17,6 +17,7 @@
  */
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { buildServiceLineTargets, reconcileRoundedHours, type ServiceLineInput } from './forecastImport.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -54,6 +55,12 @@ Deno.serve(async (req: Request) => {
       write_daily?: boolean;
       /** Build rows from the month's existing state_demand_targets. */
       daily_from_targets?: boolean;
+      /** Reconcile two-decimal state rounding to the workbook's monthly total. */
+      expected_total_hours?: number;
+      service_lines?: ServiceLineInput[];
+      methodology_version?: string;
+      demand_source_note?: string;
+      seasonal_multiplier?: number;
     } | null;
 
     if (!body?.month || !/^\d{4}-\d{2}(-\d{2})?$/.test(body.month)) {
@@ -104,19 +111,39 @@ Deno.serve(async (req: Request) => {
       return json({ error: 'Provide rows[] or total_hours + shape_from_month' }, 400);
     }
 
+    if (body.expected_total_hours !== undefined) {
+      rows = reconcileRoundedHours(rows, Number(body.expected_total_hours));
+    }
+
     if (body.replace) {
       const { error } = await supabase.from('state_demand_targets').delete().eq('month', month);
       if (error) return json({ error: error.message }, 500);
     }
 
-    const records = rows.map(r => ({
-      state: r.state,
-      month,
-      monthly_hours_target: r.hours,
-      monthly_visits_target: Math.round(r.hours),
-      daily_target_slots: Math.round((r.hours / 20) * 1.5),
-      computed_at: new Date().toISOString(),
-    }));
+    const computedAt = new Date().toISOString();
+    const forecastRunId = crypto.randomUUID();
+    const methodologyVersion = body.methodology_version?.trim() || 'manual_monthly_targets';
+    const seasonalMultiplier = body.seasonal_multiplier ?? 1;
+    const weeks = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate() / 7;
+    const records = rows.map(r => {
+      const weeklyHours = round2(r.hours / weeks);
+      return {
+        state: r.state,
+        month,
+        monthly_hours_target: r.hours,
+        monthly_visits_target: Math.round(r.hours),
+        daily_target_slots: Math.round((r.hours / 20) * 1.5),
+        raw_weekly_hours: weeklyHours,
+        adjusted_weekly_hours: weeklyHours,
+        daily_target_hours: round2(weeklyHours / 6),
+        methodology_version: methodologyVersion,
+        demand_source_note: body.demand_source_note?.trim() || null,
+        seasonal_multiplier: seasonalMultiplier,
+        growth_multiplier: 1,
+        forecast_run_id: forecastRunId,
+        computed_at: computedAt,
+      };
+    });
 
     const { error } = await supabase
       .from('state_demand_targets')
@@ -141,14 +168,12 @@ Deno.serve(async (req: Request) => {
         });
       }
       const weightTotal = days.reduce((s, d) => s + d.weight, 0);
-      const runId = crypto.randomUUID();
-      const computedAt = new Date().toISOString();
       const forecast = rows.flatMap(r =>
         days.map(d => ({
           date: d.date,
           state: r.state,
           projected_visits: Math.round(((r.hours * d.weight) / weightTotal) * 1e6) / 1e6,
-          forecast_run_id: runId,
+          forecast_run_id: forecastRunId,
           is_baseline: true,
           computed_at: computedAt,
         })),
@@ -172,12 +197,28 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    const serviceLineTargets = buildServiceLineTargets({
+      month,
+      rows: body.service_lines ?? [],
+      methodologyVersion,
+      forecastRunId,
+      computedAt,
+    });
+    if (serviceLineTargets.length > 0) {
+      const { error } = await supabase
+        .from('service_line_demand_targets')
+        .upsert(serviceLineTargets, { onConflict: 'service_line,month' });
+      if (error) return json({ error: error.message }, 500);
+    }
+
     return json({
       ok: true,
       month,
       states: records.length,
       total_hours: round2(rows.reduce((s, r) => s + r.hours, 0)),
       daily_forecast_rows: dailyRows,
+      service_lines: serviceLineTargets.length,
+      service_line_hours: round2(serviceLineTargets.reduce((sum, row) => sum + row.monthly_hours_target, 0)),
     });
   } catch (err) {
     return json({ error: err instanceof Error ? err.message : String(err) }, 500);
