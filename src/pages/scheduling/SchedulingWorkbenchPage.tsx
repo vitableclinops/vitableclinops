@@ -434,19 +434,6 @@ const defaultManualAvailabilityDraft = (month: string): ManualAvailabilityDraft 
   endTime: '17:00',
 });
 
-const weekdayCountInMonth = (weekday: string, month: string): number => {
-  const target = WEEKDAY_INDEX.get(weekday.toLowerCase());
-  if (target == null) return 0;
-  const [year, monthNumber] = month.split('-').map(Number);
-  const days = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
-  let count = 0;
-  for (let day = 1; day <= days; day += 1) {
-    const date = new Date(Date.UTC(year, monthNumber - 1, day));
-    if (date.getUTCDay() === target) count += 1;
-  }
-  return count;
-};
-
 const datesForWeekdayInMonth = (weekday: string, month: string): string[] => {
   const target = WEEKDAY_INDEX.get(weekday.toLowerCase());
   if (target == null) return [];
@@ -462,19 +449,43 @@ const datesForWeekdayInMonth = (weekday: string, month: string): string[] => {
   return dates;
 };
 
-const draftShiftHours = (draft: ManualAvailabilityDraft, month: string): number => {
+const datesForManualDraft = (
+  draft: ManualAvailabilityDraft,
+  month: string,
+  parsedShifts?: unknown,
+): string[] => {
+  const dates = draft.kind === 'recurring_virtual'
+    ? datesForWeekdayInMonth(draft.dayOfWeek, month)
+    : draft.date.startsWith(month.slice(0, 7))
+      ? [draft.date]
+      : [];
+  const unavailable = new Set(
+    extractUnavailableRanges(parsedShifts, month).flatMap(range => range.dates),
+  );
+  const excludedRecurring = new Set(
+    draft.kind === 'recurring_virtual' && isRecord(parsedShifts) && Array.isArray(parsedShifts.excluded_recurring_dates)
+      ? parsedShifts.excluded_recurring_dates.map(String)
+      : [],
+  );
+  return dates.filter(date => !unavailable.has(date) && !excludedRecurring.has(date));
+};
+
+const draftShiftHours = (
+  draft: ManualAvailabilityDraft,
+  month: string,
+  parsedShifts?: unknown,
+): number => {
   const start = parseTimeToMinutes(draft.startTime);
   const end = parseTimeToMinutes(draft.endTime);
   if (start == null || end == null || end <= start) return 0;
-  const single = (end - start) / 60;
-  if (draft.kind === 'recurring_virtual') {
-    return single * weekdayCountInMonth(draft.dayOfWeek, month);
-  }
-  return draft.date.startsWith(month.slice(0, 7)) ? single : 0;
+  return ((end - start) / 60) * datesForManualDraft(draft, month, parsedShifts).length;
 };
 
-const totalManualAvailabilityHours = (drafts: ManualAvailabilityDraft[], month: string) =>
-  Math.round(drafts.reduce((sum, draft) => sum + draftShiftHours(draft, month), 0) * 100) / 100;
+export const totalManualAvailabilityHours = (
+  drafts: ManualAvailabilityDraft[],
+  month: string,
+  parsedShifts?: unknown,
+) => Math.round(drafts.reduce((sum, draft) => sum + draftShiftHours(draft, month, parsedShifts), 0) * 100) / 100;
 
 const manualDraftSingleShiftHours = (draft: ManualAvailabilityDraft): number | null => {
   const start = parseTimeToMinutes(draft.startTime);
@@ -680,9 +691,23 @@ const manualDraftsFromParsedShifts = (
     }
   }
   if (drafts.length > 0) {
-    return reviewSourceIssues.length > 0
-      ? drafts.map(draft => ({ ...draft, sourceIssues: reviewSourceIssues }))
-      : drafts;
+    if (reviewSourceIssues.length === 0) return drafts;
+    const draftsWithIntrinsicIssues = new Set(
+      drafts
+        .filter(draft => manualDraftIssues({ ...draft, sourceIssues: undefined }, month).length > 0)
+        .map(draft => draft.id),
+    );
+    // Attach the original warning only to rows that still have the underlying
+    // issue. Otherwise one long Friday shift forces ClinOps to touch every
+    // other valid weekday before the correction can be saved.
+    if (draftsWithIntrinsicIssues.size > 0) {
+      return drafts.map(draft => draftsWithIntrinsicIssues.has(draft.id)
+        ? { ...draft, sourceIssues: reviewSourceIssues }
+        : draft);
+    }
+    return drafts.map((draft, index) => index === 0
+      ? { ...draft, sourceIssues: reviewSourceIssues }
+      : draft);
   }
   if (reviewSourceIssues.length > 0) {
     return [{
@@ -704,10 +729,11 @@ const formatManualDraftLabel = (draft: ManualAvailabilityDraft): string => {
 const summarizeManualAvailability = (
   drafts: ManualAvailabilityDraft[],
   month: string,
+  parsedShifts?: unknown,
 ): string => {
   const labels = drafts.slice(0, 3).map(formatManualDraftLabel);
   const more = drafts.length > labels.length ? `; +${drafts.length - labels.length} more` : '';
-  return `${labels.join('; ')}${more}; total=${formatHours(totalManualAvailabilityHours(drafts, month))}h`;
+  return `${labels.join('; ')}${more}; total=${formatHours(totalManualAvailabilityHours(drafts, month, parsedShifts))}h`;
 };
 
 const manualDraftShiftType = (kind: ManualAvailabilityKind) => {
@@ -716,7 +742,7 @@ const manualDraftShiftType = (kind: ManualAvailabilityKind) => {
   return 'in_home_clinic';
 };
 
-const buildDraftRowsFromManualAvailability = (args: {
+export const buildDraftRowsFromManualAvailability = (args: {
   drafts: ManualAvailabilityDraft[];
   month: string;
   submissionId: string;
@@ -724,18 +750,14 @@ const buildDraftRowsFromManualAvailability = (args: {
   providerName: string;
   decisionRunId?: string | null;
   reason: string;
+  parsedShifts?: unknown;
 }): ScheduleBuildRowInput[] => {
   const rows: ScheduleBuildRowInput[] = [];
   for (const draft of args.drafts) {
     const start = parseTimeToMinutes(draft.startTime);
     const end = parseTimeToMinutes(draft.endTime);
     if (start == null || end == null || end <= start) continue;
-    const dates =
-      draft.kind === 'recurring_virtual'
-        ? datesForWeekdayInMonth(draft.dayOfWeek, args.month)
-        : draft.date.startsWith(args.month.slice(0, 7))
-          ? [draft.date]
-          : [];
+    const dates = datesForManualDraft(draft, args.month, args.parsedShifts);
     for (const shiftDate of dates) {
       rows.push({
         submission_id: args.submissionId,
@@ -806,13 +828,13 @@ const buildCorrectedParsedShifts = (
     recurring_virtual: recurring,
     one_off_virtual: oneOff,
     in_home_clinic: inHome,
-    requested_hours_total: totalManualAvailabilityHours(drafts, month),
+    requested_hours_total: totalManualAvailabilityHours(drafts, month, base),
     clinops_original_widgets: originalSnapshot,
     clinops_manual_correction: {
       source: 'needs_decision_review',
       corrected_at: new Date().toISOString(),
-      corrected_hours: totalManualAvailabilityHours(drafts, month),
-      summary: summarizeManualAvailability(drafts, month),
+      corrected_hours: totalManualAvailabilityHours(drafts, month, base),
+      summary: summarizeManualAvailability(drafts, month, base),
     },
   };
 };
@@ -6574,7 +6596,7 @@ function SubmissionResolutionDialog({
     }
     const sub = target.submission;
     const originalHours = expandedSubmittedHours(sub);
-    const correctedHours = totalManualAvailabilityHours(manualDrafts, month);
+    const correctedHours = totalManualAvailabilityHours(manualDrafts, month, sub.parsed_shifts);
     let correctedParsedShifts: unknown;
     let correctionSummary: string | null = null;
     let hoursBasis = originalHours;
@@ -6586,7 +6608,7 @@ function SubmissionResolutionDialog({
       }
       hoursBasis = correctedHours;
       correctedParsedShifts = buildCorrectedParsedShifts(sub.parsed_shifts, manualDrafts, month);
-      correctionSummary = summarizeManualAvailability(manualDrafts, month);
+      correctionSummary = summarizeManualAvailability(manualDrafts, month, sub.parsed_shifts);
       if (target.decision === 'accepted' && correctedHours <= 0) {
         toast.error('Corrected availability must include more than 0 hours before approval.');
         return;
@@ -6613,6 +6635,7 @@ function SubmissionResolutionDialog({
               providerName: target.providerName,
               decisionRunId: sub.decision_run_id,
               reason: `Manual draft edit - ClinOps approved corrected times (${correctionSummary ?? 'reviewed times'})`,
+              parsedShifts: sub.parsed_shifts,
             })
           : undefined,
       correction_summary: correctionSummary,
@@ -6628,7 +6651,11 @@ function SubmissionResolutionDialog({
         ? 'Decline hours'
         : '-';
   const submittedHours = expandedSubmittedHours(target?.submission);
-  const correctedHours = totalManualAvailabilityHours(manualDrafts, month);
+  const correctedHours = totalManualAvailabilityHours(
+    manualDrafts,
+    month,
+    target?.submission.parsed_shifts,
+  );
 
   return (
     <Dialog
@@ -6817,7 +6844,7 @@ function SubmissionResolutionDialog({
                           hasIssue && 'border-red-300 bg-red-100 text-red-800',
                         )}
                       >
-                        {formatHours(draftShiftHours(draft, month))}
+                        {formatHours(draftShiftHours(draft, month, target?.submission.parsed_shifts))}
                       </div>
                     </div>
                     <div className="flex items-end justify-end">

@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Build the January 2027 schedule from saved submissions and the imported v5 demand forecast; Draft v1 is in review with 23 providers, 1,439 accepted hours and 42.5 cut hours; not locked or published.
+- [x] Correct Steve’s January Fridays to 6–9 PM, approve 55 valid hours across 15 shifts, preserve all unavailable dates, and leave every other provider’s draft rows unchanged.
+
 - [x] Report the five corrected Homebase rates and Michelle’s newly added rate; existing rate check runs hourly at 20 minutes past the hour, with the saved cadence verified by a passing database assertion.
 
 - [x] Connect safe Homebase hourly-rate syncing to scheduling; five rates updated and Michelle’s rate added, agency/manual/salary records preserved, hourly refresh enabled, and saved results verified through Cost audit.
