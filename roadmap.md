@@ -1,6 +1,6 @@
 # Roadmap
 
-- [ ] Import Akosua’s January form, save confirmed Friday 8–9 PM correction, and verify intake without rebuilding January.
+- [x] Import Akosua’s January form and verify her intake row shows Friday 8–9 PM, 23 usable hours, Jan 2–5 unavailable, and pending allocation; no schedule rebuild performed.
 
 - [x] Report the five corrected Homebase rates and Michelle’s newly added rate; existing rate check runs hourly at 20 minutes past the hour, with the saved cadence verified by a passing database assertion.
 
