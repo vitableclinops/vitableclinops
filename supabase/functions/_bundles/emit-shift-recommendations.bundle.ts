@@ -1756,16 +1756,18 @@ function snapToOperationalWindow(
   endMin: number,
   minimumMinutes = 0,
 ): { startMin: number; endMin: number } | null {
+  if (minimumMinutes > 0) {
+    // Therapy/MH shifts are whole appointments: start at the submitted time
+    // and keep only full appointment lengths (e.g. a 60-minute window becomes
+    // 40 minutes), never extending past the provider's availability.
+    const appointments = Math.floor((endMin - startMin) / minimumMinutes);
+    if (appointments < 1) return null;
+    return { startMin, endMin: startMin + appointments * minimumMinutes };
+  }
   const snappedStart = Math.ceil(startMin / OPERATIONAL_BLOCK_MINUTES) * OPERATIONAL_BLOCK_MINUTES;
   const snappedEnd = Math.floor(endMin / OPERATIONAL_BLOCK_MINUTES) * OPERATIONAL_BLOCK_MINUTES;
-  if (snappedEnd - snappedStart >= minimumMinutes && snappedEnd > snappedStart) {
-    return { startMin: snappedStart, endMin: snappedEnd };
-  }
-  if (minimumMinutes <= 0 || endMin - startMin < minimumMinutes) return null;
-  // Therapy appointments need 40 minutes even when half-hour snapping would
-  // leave only 30. Preserve the full submitted window rather than shortening
-  // the provider's accepted hours or extending past their availability.
-  return { startMin, endMin };
+  if (snappedEnd > snappedStart) return { startMin: snappedStart, endMin: snappedEnd };
+  return null;
 }
 
 /** Monday (YYYY-MM-DD) of the week containing dateIso. */
@@ -3717,6 +3719,16 @@ const normProviderName = (name: string | null | undefined) =>
     .replace(/[^a-z0-9]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+const isTherapyProvider = (
+  profession: string | null | undefined,
+  ...providerNames: Array<string | null | undefined>
+) => {
+  for (const providerName of providerNames) {
+    const override = MENTAL_HEALTH_PROVIDER_OVERRIDES.get(normProviderName(providerName));
+    if (override) return override === 'therapy';
+  }
+  return THERAPY_PROFESSIONS.has(normProfession(profession));
+};
 const isMentalHealthProvider = (
   profession: string | null | undefined,
   ...providerNames: Array<string | null | undefined>
@@ -4023,6 +4035,11 @@ Deno.serve(async (req: Request) => {
             decided.provider_name,
           ) ||
           (decided.decision_notes ?? '').includes('mental_health_bypass');
+        const isTherapist = isTherapyProvider(
+          providerProfile?.profession,
+          providerProfile?.name,
+          decided.provider_name,
+        );
 
         const ids = groupSubs.map(s => s.id);
         const { data: priorRows, error: priorErr } = await supabase
@@ -4102,7 +4119,7 @@ Deno.serve(async (req: Request) => {
           policyCutTimeline: validation.forecastPolicyCutTimeline,
           policyCutReason: isMentalHealth ? MH_POLICY_CUT_REASON : undefined,
           unallocatedForecastPublishReason: isMentalHealth ? MH_PUBLISH_REASON : undefined,
-          minimumPublishedShiftMinutes: isMentalHealth ? 40 : undefined,
+          minimumPublishedShiftMinutes: isTherapist ? 40 : undefined,
           protectedForecastTimeline,
           declinedHours: forecastDeclined,
           declineAll: decided.decision_status === 'declined',

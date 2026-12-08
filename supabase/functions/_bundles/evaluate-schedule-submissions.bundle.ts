@@ -1756,16 +1756,18 @@ function snapToOperationalWindow(
   endMin: number,
   minimumMinutes = 0,
 ): { startMin: number; endMin: number } | null {
+  if (minimumMinutes > 0) {
+    // Therapy/MH shifts are whole appointments: start at the submitted time
+    // and keep only full appointment lengths (e.g. a 60-minute window becomes
+    // 40 minutes), never extending past the provider's availability.
+    const appointments = Math.floor((endMin - startMin) / minimumMinutes);
+    if (appointments < 1) return null;
+    return { startMin, endMin: startMin + appointments * minimumMinutes };
+  }
   const snappedStart = Math.ceil(startMin / OPERATIONAL_BLOCK_MINUTES) * OPERATIONAL_BLOCK_MINUTES;
   const snappedEnd = Math.floor(endMin / OPERATIONAL_BLOCK_MINUTES) * OPERATIONAL_BLOCK_MINUTES;
-  if (snappedEnd - snappedStart >= minimumMinutes && snappedEnd > snappedStart) {
-    return { startMin: snappedStart, endMin: snappedEnd };
-  }
-  if (minimumMinutes <= 0 || endMin - startMin < minimumMinutes) return null;
-  // Therapy appointments need 40 minutes even when half-hour snapping would
-  // leave only 30. Preserve the full submitted window rather than shortening
-  // the provider's accepted hours or extending past their availability.
-  return { startMin, endMin };
+  if (snappedEnd > snappedStart) return { startMin: snappedStart, endMin: snappedEnd };
+  return null;
 }
 
 /** Monday (YYYY-MM-DD) of the week containing dateIso. */
@@ -5089,6 +5091,12 @@ Deno.serve(async (req: Request) => {
           providerProfile?.name,
           latest.provider_name,
         );
+        // Therapy shifts are scheduled only in whole 40-minute appointments.
+        const isTherapist = mentalHealthServiceLineForProvider(
+          profession,
+          providerProfile?.name,
+          latest.provider_name,
+        ) === 'therapy';
 
         // ── Resubmission inbox gating ─────────────────────────────────────
         // If the latest submission is awaiting human review, leave the group's
@@ -5395,7 +5403,7 @@ Deno.serve(async (req: Request) => {
             policyCutTimeline: forecastPolicyCutTimeline,
             policyCutReason: MH_POLICY_CUT_REASON,
             unallocatedForecastPublishReason: MH_PUBLISH_REASON,
-            minimumPublishedShiftMinutes: MH_VISIT_MINUTES,
+            minimumPublishedShiftMinutes: isTherapist ? MH_VISIT_MINUTES : undefined,
             declinedHours: forecastDeclined,
             declineAll: mhStatus === 'declined',
             allocations: [],

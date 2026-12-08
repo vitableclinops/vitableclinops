@@ -1487,6 +1487,12 @@ Deno.serve(async (req: Request) => {
           providerProfile?.name,
           latest.provider_name,
         );
+        // Therapy shifts are scheduled only in whole 40-minute appointments.
+        const isTherapist = mentalHealthServiceLineForProvider(
+          profession,
+          providerProfile?.name,
+          latest.provider_name,
+        ) === 'therapy';
 
         // ── Resubmission inbox gating ─────────────────────────────────────
         // If the latest submission is awaiting human review, leave the group's
@@ -1793,7 +1799,7 @@ Deno.serve(async (req: Request) => {
             policyCutTimeline: forecastPolicyCutTimeline,
             policyCutReason: MH_POLICY_CUT_REASON,
             unallocatedForecastPublishReason: MH_PUBLISH_REASON,
-            minimumPublishedShiftMinutes: MH_VISIT_MINUTES,
+            minimumPublishedShiftMinutes: isTherapist ? MH_VISIT_MINUTES : undefined,
             declinedHours: forecastDeclined,
             declineAll: mhStatus === 'declined',
             allocations: [],

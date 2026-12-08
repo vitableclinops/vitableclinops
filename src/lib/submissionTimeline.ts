@@ -445,16 +445,18 @@ function snapToOperationalWindow(
   endMin: number,
   minimumMinutes = 0,
 ): { startMin: number; endMin: number } | null {
+  if (minimumMinutes > 0) {
+    // Therapy/MH shifts are whole appointments: start at the submitted time
+    // and keep only full appointment lengths (e.g. a 60-minute window becomes
+    // 40 minutes), never extending past the provider's availability.
+    const appointments = Math.floor((endMin - startMin) / minimumMinutes);
+    if (appointments < 1) return null;
+    return { startMin, endMin: startMin + appointments * minimumMinutes };
+  }
   const snappedStart = Math.ceil(startMin / OPERATIONAL_BLOCK_MINUTES) * OPERATIONAL_BLOCK_MINUTES;
   const snappedEnd = Math.floor(endMin / OPERATIONAL_BLOCK_MINUTES) * OPERATIONAL_BLOCK_MINUTES;
-  if (snappedEnd - snappedStart >= minimumMinutes && snappedEnd > snappedStart) {
-    return { startMin: snappedStart, endMin: snappedEnd };
-  }
-  if (minimumMinutes <= 0 || endMin - startMin < minimumMinutes) return null;
-  // Therapy appointments need 40 minutes even when half-hour snapping would
-  // leave only 30. Preserve the full submitted window rather than shortening
-  // the provider's accepted hours or extending past their availability.
-  return { startMin, endMin };
+  if (snappedEnd > snappedStart) return { startMin: snappedStart, endMin: snappedEnd };
+  return null;
 }
 
 /** Monday (YYYY-MM-DD) of the week containing dateIso. */

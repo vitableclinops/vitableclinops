@@ -82,6 +82,16 @@ const normProviderName = (name: string | null | undefined) =>
     .replace(/[^a-z0-9]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+const isTherapyProvider = (
+  profession: string | null | undefined,
+  ...providerNames: Array<string | null | undefined>
+) => {
+  for (const providerName of providerNames) {
+    const override = MENTAL_HEALTH_PROVIDER_OVERRIDES.get(normProviderName(providerName));
+    if (override) return override === 'therapy';
+  }
+  return THERAPY_PROFESSIONS.has(normProfession(profession));
+};
 const isMentalHealthProvider = (
   profession: string | null | undefined,
   ...providerNames: Array<string | null | undefined>
@@ -388,6 +398,11 @@ Deno.serve(async (req: Request) => {
             decided.provider_name,
           ) ||
           (decided.decision_notes ?? '').includes('mental_health_bypass');
+        const isTherapist = isTherapyProvider(
+          providerProfile?.profession,
+          providerProfile?.name,
+          decided.provider_name,
+        );
 
         const ids = groupSubs.map(s => s.id);
         const { data: priorRows, error: priorErr } = await supabase
@@ -467,7 +482,7 @@ Deno.serve(async (req: Request) => {
           policyCutTimeline: validation.forecastPolicyCutTimeline,
           policyCutReason: isMentalHealth ? MH_POLICY_CUT_REASON : undefined,
           unallocatedForecastPublishReason: isMentalHealth ? MH_PUBLISH_REASON : undefined,
-          minimumPublishedShiftMinutes: isMentalHealth ? 40 : undefined,
+          minimumPublishedShiftMinutes: isTherapist ? 40 : undefined,
           protectedForecastTimeline,
           declinedHours: forecastDeclined,
           declineAll: decided.decision_status === 'declined',
