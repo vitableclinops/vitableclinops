@@ -1759,7 +1759,7 @@ function snapToOperationalWindow(
   if (minimumMinutes > 0) {
     // Therapy/MH shifts are whole appointments: start at the submitted time
     // and keep only full appointment lengths (e.g. a 60-minute window becomes
-    // 40 minutes), never extending past the provider's availability.
+    // 50 minutes: 40m visit + 10m charting), never extending past the provider's availability.
     const appointments = Math.floor((endMin - startMin) / minimumMinutes);
     if (appointments < 1) return null;
     return { startMin, endMin: startMin + appointments * minimumMinutes };
@@ -4119,7 +4119,7 @@ Deno.serve(async (req: Request) => {
           policyCutTimeline: validation.forecastPolicyCutTimeline,
           policyCutReason: isMentalHealth ? MH_POLICY_CUT_REASON : undefined,
           unallocatedForecastPublishReason: isMentalHealth ? MH_PUBLISH_REASON : undefined,
-          minimumPublishedShiftMinutes: isTherapist ? 40 : undefined,
+          minimumPublishedShiftMinutes: isTherapist ? 50 : undefined, // 40m visit + 10m charting buffer
           protectedForecastTimeline,
           declinedHours: forecastDeclined,
           declineAll: decided.decision_status === 'declined',

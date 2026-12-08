@@ -482,7 +482,7 @@ Deno.serve(async (req: Request) => {
           policyCutTimeline: validation.forecastPolicyCutTimeline,
           policyCutReason: isMentalHealth ? MH_POLICY_CUT_REASON : undefined,
           unallocatedForecastPublishReason: isMentalHealth ? MH_PUBLISH_REASON : undefined,
-          minimumPublishedShiftMinutes: isTherapist ? 40 : undefined,
+          minimumPublishedShiftMinutes: isTherapist ? 50 : undefined, // 40m visit + 10m charting buffer
           protectedForecastTimeline,
           declinedHours: forecastDeclined,
           declineAll: decided.decision_status === 'declined',

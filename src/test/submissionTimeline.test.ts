@@ -84,9 +84,9 @@ describe('buildSubmissionTimeline', () => {
 });
 
 describe('buildShiftRecommendationRows', () => {
-  it('schedules therapy shifts only in whole 40-minute appointments', () => {
+  it('schedules therapy shifts only in whole 50-minute appointment blocks', () => {
     const validation = buildSubmissionTimeline(
-      [oneOffSubmission('nancy-therapy', '01-01-2027', '3:45 PM', '4:30 PM')],
+      [oneOffSubmission('nancy-therapy', '01-01-2027', '3:45 PM', '4:45 PM')],
       { name: 'Nancy Distefano' },
       '2027-01-01',
       { config: { ...DEFAULT_VALIDATION_CONFIG, min_single_shift_hours: 0 } },
@@ -98,7 +98,7 @@ describe('buildShiftRecommendationRows', () => {
       timeline: validation.timeline,
       forecastTimeline: validation.forecastTimeline,
       unallocatedForecastPublishReason: 'Publish therapy',
-      minimumPublishedShiftMinutes: 40,
+      minimumPublishedShiftMinutes: 50,
       declinedHours: 0,
       declineAll: false,
       allocations: [],
@@ -107,11 +107,11 @@ describe('buildShiftRecommendationRows', () => {
     const published = rows.filter(row => row.recommendation === 'publish');
     expect(published).toHaveLength(1);
     expect(published[0].start_min).toBe(15 * 60 + 45);
-    expect(published[0].end_min).toBe(16 * 60 + 25);
+    expect(published[0].end_min).toBe(16 * 60 + 35);
   });
 
-  it('trims a one-hour therapy window to one 40-minute appointment and two hours to three', () => {
-    for (const [end, expected] of [['2:00 PM', 40], ['3:00 PM', 120], ['2:30 PM', 80]] as const) {
+  it('trims therapy windows to whole 50-minute blocks (40m visit + 10m charting)', () => {
+    for (const [end, expected] of [['1:45 PM', 0], ['2:00 PM', 50], ['2:30 PM', 50], ['3:00 PM', 100]] as const) {
       const validation = buildSubmissionTimeline(
         [oneOffSubmission('nancy-' + end, '01-04-2027', '1:00 PM', end)],
         { name: 'Nancy Distefano' },
@@ -121,7 +121,7 @@ describe('buildShiftRecommendationRows', () => {
       const rows = buildShiftRecommendationRows({
         providerId: 'nancy', providerName: 'Nancy Distefano', targetMonth: '2027-01-01',
         timeline: validation.timeline, forecastTimeline: validation.forecastTimeline,
-        unallocatedForecastPublishReason: 'Publish therapy', minimumPublishedShiftMinutes: 40,
+        unallocatedForecastPublishReason: 'Publish therapy', minimumPublishedShiftMinutes: 50,
         declinedHours: 0, declineAll: false, allocations: [], decisionRunId: 'run',
       });
       const published = rows.filter(row => row.recommendation === 'publish');

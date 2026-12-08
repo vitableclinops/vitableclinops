@@ -448,7 +448,7 @@ function snapToOperationalWindow(
   if (minimumMinutes > 0) {
     // Therapy/MH shifts are whole appointments: start at the submitted time
     // and keep only full appointment lengths (e.g. a 60-minute window becomes
-    // 40 minutes), never extending past the provider's availability.
+    // 50 minutes: 40m visit + 10m charting), never extending past the provider's availability.
     const appointments = Math.floor((endMin - startMin) / minimumMinutes);
     if (appointments < 1) return null;
     return { startMin, endMin: startMin + appointments * minimumMinutes };
