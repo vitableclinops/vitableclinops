@@ -1793,6 +1793,7 @@ Deno.serve(async (req: Request) => {
             policyCutTimeline: forecastPolicyCutTimeline,
             policyCutReason: MH_POLICY_CUT_REASON,
             unallocatedForecastPublishReason: MH_PUBLISH_REASON,
+            minimumPublishedShiftMinutes: MH_VISIT_MINUTES,
             declinedHours: forecastDeclined,
             declineAll: mhStatus === 'declined',
             allocations: [],

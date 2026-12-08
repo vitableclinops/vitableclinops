@@ -1345,6 +1345,8 @@ export interface ParsedShiftsBlob {
   one_off_virtual?: unknown;
   in_home_clinic?: unknown;
   unavailable_dates?: unknown;
+  /** Confirmed date exceptions: suppress recurrence only, retaining one-off availability. */
+  excluded_recurring_dates?: string[];
   email?: string;
   [k: string]: unknown;
 }
@@ -1494,7 +1496,10 @@ export function buildSubmissionTimeline(
 
   const forecastSet = new Set(forecastKinds);
   const result = normalizeProviderAvailability(input);
-  const adjusted = applySchedulingRules(result.timeline.filter(isOpenDay));
+  const exclusions = new Map(ordered.map(s => [s.id, new Set(s.parsed_shifts?.excluded_recurring_dates ?? [])]));
+  const isRequestedDay = (slot: ExpandedSlot) => isOpenDay(slot) &&
+    !(slot.source.kind === 'recurring' && exclusions.get(slot.source.submissionId ?? '')?.has(slot.date));
+  const adjusted = applySchedulingRules(result.timeline.filter(isRequestedDay));
   const editedTimeline = applyPerDateShiftEdits(adjusted.timeline, identity).filter(isOpenDay);
   const summary = {
     ...result.summary,
@@ -1512,10 +1517,10 @@ export function buildSubmissionTimeline(
   };
   const forecastTimeline = editedTimeline.filter(s => forecastSet.has(s.source.kind));
   const forecastOutOfHoursTimeline = result.outOfHoursTimeline.filter(s =>
-    isOpenDay(s) && forecastSet.has(s.source.kind),
+    isRequestedDay(s) && forecastSet.has(s.source.kind),
   );
   const forecastPolicyCutTimeline = result.policyCutTimeline.filter(s =>
-    isOpenDay(s) && forecastSet.has(s.source.kind),
+    isRequestedDay(s) && forecastSet.has(s.source.kind),
   );
   return {
     ...result,
@@ -1706,6 +1711,8 @@ export interface BuildShiftRecommendationsArgs {
   policyCutTimeline?: ExpandedSlot[];
   policyCutReason?: string;
   unallocatedForecastPublishReason?: string;
+  /** Minimum length for a published shift, kept within the submitted window. */
+  minimumPublishedShiftMinutes?: number;
   declinedHours: number;
   /** True if the entire forecast timeline should be cut (declined decision). */
   declineAll: boolean;
@@ -1747,11 +1754,18 @@ function roundCutMinutesToOperationalBlock(cutMinutes: number, slotMinutes: numb
 function snapToOperationalWindow(
   startMin: number,
   endMin: number,
+  minimumMinutes = 0,
 ): { startMin: number; endMin: number } | null {
   const snappedStart = Math.ceil(startMin / OPERATIONAL_BLOCK_MINUTES) * OPERATIONAL_BLOCK_MINUTES;
   const snappedEnd = Math.floor(endMin / OPERATIONAL_BLOCK_MINUTES) * OPERATIONAL_BLOCK_MINUTES;
-  if (snappedEnd <= snappedStart) return null;
-  return { startMin: snappedStart, endMin: snappedEnd };
+  if (snappedEnd - snappedStart >= minimumMinutes && snappedEnd > snappedStart) {
+    return { startMin: snappedStart, endMin: snappedEnd };
+  }
+  if (minimumMinutes <= 0 || endMin - startMin < minimumMinutes) return null;
+  // Therapy appointments need 40 minutes even when half-hour snapping would
+  // leave only 30. Preserve the full submitted window rather than shortening
+  // the provider's accepted hours or extending past their availability.
+  return { startMin, endMin };
 }
 
 /** Monday (YYYY-MM-DD) of the week containing dateIso. */
@@ -1877,7 +1891,7 @@ export function buildShiftRecommendationRows(args: BuildShiftRecommendationsArgs
     assignedState: string | null,
     reason: string,
   ): ShiftRecommendationRow[] => {
-    const window = snapToOperationalWindow(startMin, endMin);
+    const window = snapToOperationalWindow(startMin, endMin, args.minimumPublishedShiftMinutes);
     if (!window) return [];
     return [
       makeRow(slot, window.startMin, window.endMin, 'publish', assignedState, reason),
@@ -1915,7 +1929,7 @@ export function buildShiftRecommendationRows(args: BuildShiftRecommendationsArgs
         : [makeRow(slot, startMin, endMin, 'cut', null, reason)];
     }
 
-    const window = snapToOperationalWindow(startMin, endMin);
+    const window = snapToOperationalWindow(startMin, endMin, args.minimumPublishedShiftMinutes);
     if (!window) return [];
     const segmentHours = roundSubmission2((window.endMin - window.startMin) / 60);
     const overAllocatedHours = roundSubmission2(Math.max(0, segmentHours - remaining));
@@ -3378,6 +3392,9 @@ export const NOVEMBER_2026_HOUR_PLAN: MonthlyHourPlan = {
  */
 const DECEMBER_2026_OFFBOARDED = new Set(['bee chang', 'stephanie lumsden', 'matia kilgore', 'laura maleknia', 'ramon trinidad', 'ramon taguba trinidad']);
 const DECEMBER_2026_RETURNING = new Set(['daniyel barton']);
+/** Dec: ClinOps (Nov 10) - telehealth is short of target and Tier 1 is fully
+ *  accepted, so these lower-tier providers get all submitted December hours. */
+const DECEMBER_2026_FULL_HOURS = new Set(['brittney afram', 'risheet patel', 'gina charles']);
 
 export const DECEMBER_2026_HOUR_PLAN: MonthlyHourPlan = {
   month: '2026-12-01',
@@ -3387,6 +3404,9 @@ export const DECEMBER_2026_HOUR_PLAN: MonthlyHourPlan = {
     const key = canonicalName(e.name);
     if (DECEMBER_2026_OFFBOARDED.has(key) || DECEMBER_2026_OFFBOARDED.has(e.name.toLowerCase())) {
       return { ...e, targetHours: 0, notes: 'Offboarded' };
+    }
+    if (DECEMBER_2026_FULL_HOURS.has(key) || DECEMBER_2026_FULL_HOURS.has(e.name.toLowerCase())) {
+      return { ...e, targetHours: 1000, minHoursPerWeek: null, maxHoursPerWeek: null, notes: `${e.notes} | Dec: all submitted hours (network short)` };
     }
     if (DECEMBER_2026_RETURNING.has(key) || DECEMBER_2026_RETURNING.has(e.name.toLowerCase())) {
       const oct = OCTOBER_2026_ENTRIES[i];
@@ -4082,6 +4102,7 @@ Deno.serve(async (req: Request) => {
           policyCutTimeline: validation.forecastPolicyCutTimeline,
           policyCutReason: isMentalHealth ? MH_POLICY_CUT_REASON : undefined,
           unallocatedForecastPublishReason: isMentalHealth ? MH_PUBLISH_REASON : undefined,
+          minimumPublishedShiftMinutes: isMentalHealth ? 40 : undefined,
           protectedForecastTimeline,
           declinedHours: forecastDeclined,
           declineAll: decided.decision_status === 'declined',

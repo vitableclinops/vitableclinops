@@ -84,6 +84,33 @@ describe('buildSubmissionTimeline', () => {
 });
 
 describe('buildShiftRecommendationRows', () => {
+  it('keeps therapy appointments at least 40 minutes within submitted availability', () => {
+    const validation = buildSubmissionTimeline(
+      [oneOffSubmission('nancy-therapy', '01-01-2027', '3:45 PM', '4:30 PM')],
+      { name: 'Nancy Distefano' },
+      '2027-01-01',
+      { config: { ...DEFAULT_VALIDATION_CONFIG, min_single_shift_hours: 0 } },
+    );
+    const rows = buildShiftRecommendationRows({
+      providerId: 'nancy',
+      providerName: 'Nancy Distefano',
+      targetMonth: '2027-01-01',
+      timeline: validation.timeline,
+      forecastTimeline: validation.forecastTimeline,
+      unallocatedForecastPublishReason: 'Publish therapy',
+      minimumPublishedShiftMinutes: 40,
+      declinedHours: 0,
+      declineAll: false,
+      allocations: [],
+      decisionRunId: 'run-nancy-therapy',
+    });
+    const published = rows.filter(row => row.recommendation === 'publish');
+    expect(published).toHaveLength(1);
+    expect(published[0].end_min - published[0].start_min).toBe(45);
+    expect(published[0].start_min).toBe(15 * 60 + 45);
+    expect(published[0].end_min).toBe(16 * 60 + 30);
+  });
+
   it('produces identical rows when called twice with the same inputs', () => {
     const validation = buildSubmissionTimeline(
       [baseSubmission],

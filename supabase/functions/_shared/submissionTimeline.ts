@@ -400,6 +400,8 @@ export interface BuildShiftRecommendationsArgs {
   policyCutTimeline?: ExpandedSlot[];
   policyCutReason?: string;
   unallocatedForecastPublishReason?: string;
+  /** Minimum length for a published shift, kept within the submitted window. */
+  minimumPublishedShiftMinutes?: number;
   declinedHours: number;
   /** True if the entire forecast timeline should be cut (declined decision). */
   declineAll: boolean;
@@ -441,11 +443,18 @@ function roundCutMinutesToOperationalBlock(cutMinutes: number, slotMinutes: numb
 function snapToOperationalWindow(
   startMin: number,
   endMin: number,
+  minimumMinutes = 0,
 ): { startMin: number; endMin: number } | null {
   const snappedStart = Math.ceil(startMin / OPERATIONAL_BLOCK_MINUTES) * OPERATIONAL_BLOCK_MINUTES;
   const snappedEnd = Math.floor(endMin / OPERATIONAL_BLOCK_MINUTES) * OPERATIONAL_BLOCK_MINUTES;
-  if (snappedEnd <= snappedStart) return null;
-  return { startMin: snappedStart, endMin: snappedEnd };
+  if (snappedEnd - snappedStart >= minimumMinutes && snappedEnd > snappedStart) {
+    return { startMin: snappedStart, endMin: snappedEnd };
+  }
+  if (minimumMinutes <= 0 || endMin - startMin < minimumMinutes) return null;
+  // Therapy appointments need 40 minutes even when half-hour snapping would
+  // leave only 30. Preserve the full submitted window rather than shortening
+  // the provider's accepted hours or extending past their availability.
+  return { startMin, endMin };
 }
 
 /** Monday (YYYY-MM-DD) of the week containing dateIso. */
@@ -571,7 +580,7 @@ export function buildShiftRecommendationRows(args: BuildShiftRecommendationsArgs
     assignedState: string | null,
     reason: string,
   ): ShiftRecommendationRow[] => {
-    const window = snapToOperationalWindow(startMin, endMin);
+    const window = snapToOperationalWindow(startMin, endMin, args.minimumPublishedShiftMinutes);
     if (!window) return [];
     return [
       makeRow(slot, window.startMin, window.endMin, 'publish', assignedState, reason),
@@ -609,7 +618,7 @@ export function buildShiftRecommendationRows(args: BuildShiftRecommendationsArgs
         : [makeRow(slot, startMin, endMin, 'cut', null, reason)];
     }
 
-    const window = snapToOperationalWindow(startMin, endMin);
+    const window = snapToOperationalWindow(startMin, endMin, args.minimumPublishedShiftMinutes);
     if (!window) return [];
     const segmentHours = roundSubmission2((window.endMin - window.startMin) / 60);
     const overAllocatedHours = roundSubmission2(Math.max(0, segmentHours - remaining));
