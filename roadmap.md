@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Explain the Homebase unmatched-provider Slack alert: Dec 8 23:18 UTC run matched 51/62 employees, left 11 unmatched (17.7%), processed 684 shifts, and exceeded the 10% alert threshold; schedules and alerts unchanged.
+
 - [x] Import Akosua’s January form and verify her intake row shows Friday 8–9 PM, 23 usable hours, Jan 2–5 unavailable, and pending allocation; no schedule rebuild performed.
 
 - [x] Report the five corrected Homebase rates and Michelle’s newly added rate; existing rate check runs hourly at 20 minutes past the hour, with the saved cadence verified by a passing database assertion.
