@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/table';
 import { toast } from 'sonner';
 import { useStateCompliance } from '@/hooks/useStateCompliance';
+import { ProviderInstructionsCopy } from './ProviderInstructionsCopy';
 
 interface LicensureTemplate {
   id: string;
@@ -256,6 +257,7 @@ const LicensureTemplateManager = () => {
                     <div>
                       <span className="font-medium text-sm">{t.designation_label}</span>
                       <span className="block text-xs text-muted-foreground">{t.designation_type.replace(/_/g, ' ')}</span>
+                      <div className="mt-2"><ProviderInstructionsCopy steps={t.steps || []} /></div>
                     </div>
                   </TableCell>
                   <TableCell>

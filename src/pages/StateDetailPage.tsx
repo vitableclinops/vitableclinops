@@ -41,6 +41,7 @@ import { cn, formatDisplayDate } from '@/lib/utils';
 import { StateActiveProvidersCard } from '@/components/states/StateActiveProvidersCard';
 import { StateRequirementLine } from '@/components/states/StateRequirementLine';
 import { stripDrPrefix } from '@/lib/directShiftsPhysicians';
+import { ProviderInstructionsCopy } from '@/components/state-compliance/ProviderInstructionsCopy';
 
 interface AgreementWithProviders {
   id: string;
@@ -498,6 +499,8 @@ export default function StateDetailPage() {
                             {template.notes && (
                               <p className="text-sm text-muted-foreground bg-muted/50 p-3 rounded-lg">{template.notes}</p>
                             )}
+
+                            <ProviderInstructionsCopy steps={template.steps || []} />
 
                             {/* Steps */}
                             <div className="space-y-3">
