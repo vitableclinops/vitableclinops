@@ -1,4 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { loadPcpCoverage } from '@/hooks/usePcpCoverage';
+import { ehrSourcedActivationStatus } from '@/lib/ehrActivationStatus';
 import { supabase } from '@/integrations/supabase/client';
 import { CURRENT_EMPLOYEE_FILTER } from '@/lib/employeeVisibility';
 import { isIndependentPhysician } from '@/lib/clinicianRoles';
@@ -60,9 +62,11 @@ export interface NextAction {
 }
 
 export function useProviderReadiness() {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ['provider-readiness'],
     queryFn: async () => {
+      const ehrCoverage = await loadPcpCoverage(queryClient);
       const today = new Date().toISOString().split('T')[0];
       const thirtyDaysOut = new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0];
 
@@ -191,7 +195,7 @@ export function useProviderReadiness() {
           const hasChartReview = !!(provider.chart_review_folder_url || collabInfo?.chart_review_url);
 
           // EHR activation
-          const ehrStatus = pss?.ehr_activation_status || 'inactive';
+          const ehrStatus = ehrSourcedActivationStatus(pss?.ehr_activation_status, provider.id, stateAbbr, ehrCoverage);
           const ehrApproved = ehrStatus === 'active';
 
           // Build checklist

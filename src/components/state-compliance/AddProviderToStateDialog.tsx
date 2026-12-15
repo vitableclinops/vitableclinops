@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useUpdateActivationStatus } from '@/hooks/useProviderStateStatus';
 import { usePcpCoverage } from '@/hooks/usePcpCoverage';
+import { ehrSourcedActivationStatus } from '@/lib/ehrActivationStatus';
 import { isOffboarded } from '@/lib/employeeVisibility';
 import { SHEET_REQUIREMENTS, REQUIREMENT_LABELS, validRequirementProof } from '@/lib/stateSheetRequirements';
 import { RequirementInfoNote } from '@/components/agreements/StateRequirementVerifyDialog';
@@ -108,7 +109,9 @@ export function AddProviderToStateDialog({ open, onOpenChange, states, defaultSt
 
   const { data: coverage } = usePcpCoverage(open);
   const ehrActive = !!providerId && !!stateAbbr && !!coverage?.statesByProfile.get(providerId)?.includes(stateAbbr);
-  const alreadyActive = ehrActive || existing?.ehr_activation_status === 'active';
+  const currentStatus = existing?.ehr_activation_status
+    ? ehrSourcedActivationStatus(existing.ehr_activation_status, providerId, stateAbbr, coverage) : null;
+  const alreadyActive = coverage?.pulledAt ? ehrActive : currentStatus === 'active';
 
   const updateMutation = useUpdateActivationStatus();
   const submitRequest = async () => {
@@ -191,9 +194,9 @@ export function AddProviderToStateDialog({ open, onOpenChange, states, defaultSt
                 <p className="text-xs text-muted-foreground">These are added to the activation request. After you request, the upload window opens right away for anything still missing.</p>
               </div>
             )}
-            {existing?.ehr_activation_status && !alreadyActive && (
+            {currentStatus && !alreadyActive && (
               <p className="text-sm text-muted-foreground">
-                Current status in this state: <span className="font-medium text-foreground">{existing.ehr_activation_status.replace(/_/g, ' ')}</span>
+                Current status in this state: <span className="font-medium text-foreground">{currentStatus.replace(/_/g, ' ')}</span>
               </p>
             )}
           </div>

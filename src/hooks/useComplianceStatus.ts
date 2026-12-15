@@ -1,4 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { loadPcpCoverage } from '@/hooks/usePcpCoverage';
+import { ehrSourcedActivationStatus } from '@/lib/ehrActivationStatus';
 import { supabase } from '@/integrations/supabase/client';
 
 export type ComplianceStatus = 'compliant' | 'at_risk' | 'non_compliant' | 'active_but_non_compliant' | 'unknown';
@@ -28,9 +30,11 @@ export interface ComplianceRiskSummary {
 
 // Compute compliance status from existing data
 export function useComplianceRiskSummary() {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ['compliance-risk-summary'],
     queryFn: async () => {
+      const ehrCoverage = await loadPcpCoverage(queryClient);
       // Get W2 providers only (agency providers excluded from compliance tracking)
       const { data: providers } = await supabase
         .from('profiles')
@@ -38,9 +42,12 @@ export function useComplianceRiskSummary() {
         .or('employment_type.eq.w2,employment_type.is.null')
         .or('employment_status.eq.active,employment_status.is.null');
 
-      const { data: statuses } = await supabase
+      const { data: savedStatuses } = await supabase
         .from('provider_state_status')
         .select('*');
+      const statuses = savedStatuses?.map(s => ({
+        ...s, ehr_activation_status: ehrSourcedActivationStatus(s.ehr_activation_status, s.provider_id, s.state_abbreviation, ehrCoverage),
+      }));
 
       const { data: licenses } = await supabase
         .from('provider_licenses')

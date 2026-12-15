@@ -3,6 +3,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import type { Tables, Enums } from '@/integrations/supabase/types';
 import { isIndependentPhysician } from '@/lib/clinicianRoles';
+import { loadPcpCoverage } from '@/hooks/usePcpCoverage';
+import { ehrSourcedActivationStatus } from '@/lib/ehrActivationStatus';
 
 export type ProviderStateStatus = Tables<'provider_state_status'>;
 export type ReadinessStatus = Enums<'readiness_status'>;
@@ -140,6 +142,7 @@ export function useProviderStateStatuses(filters?: {
   mismatchOnly?: boolean;
   activationStatus?: EhrActivationStatus;
 }) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ['provider-state-status', filters],
     queryFn: async () => {
@@ -154,13 +157,14 @@ export function useProviderStateStatuses(filters?: {
       if (filters?.mismatchOnly) {
         query = query.neq('mismatch_type', 'none');
       }
-      if (filters?.activationStatus) {
-        query = query.eq('ehr_activation_status', filters.activationStatus);
-      }
-
-      const { data, error } = await query.order('updated_at', { ascending: false });
+      const [{ data, error }, ehrCoverage] = await Promise.all([
+        query.order('updated_at', { ascending: false }), loadPcpCoverage(queryClient),
+      ]);
       if (error) throw error;
-      return data as ProviderStateStatus[];
+      // Active/inactive follows the EHR feed, so the status filter applies after it is resolved.
+      return (data as ProviderStateStatus[])
+        .map(row => ({ ...row, ehr_activation_status: ehrSourcedActivationStatus(row.ehr_activation_status, row.provider_id, row.state_abbreviation, ehrCoverage) as EhrActivationStatus }))
+        .filter(row => !filters?.activationStatus || row.ehr_activation_status === filters.activationStatus);
     },
   });
 }
@@ -386,14 +390,18 @@ export function useActivationEvents(providerId?: string, stateAbbreviation?: str
 
 // Hook to get aggregated stats for dashboard
 export function useActivationStats() {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ['activation-stats'],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('provider_state_status')
-        .select('readiness_status, ehr_activation_status, mismatch_type');
+      const [{ data: saved, error }, ehrCoverage] = await Promise.all([
+        supabase.from('provider_state_status')
+          .select('provider_id, state_abbreviation, readiness_status, ehr_activation_status, mismatch_type'),
+        loadPcpCoverage(queryClient),
+      ]);
 
       if (error) throw error;
+      const data = saved?.map(row => ({ ...row, ehr_activation_status: ehrSourcedActivationStatus(row.ehr_activation_status, row.provider_id, row.state_abbreviation, ehrCoverage) }));
 
       const stats = {
         activeAndReady: 0,
