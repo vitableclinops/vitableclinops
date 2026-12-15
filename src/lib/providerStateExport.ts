@@ -65,11 +65,21 @@ export function providerStateExportRows(
   });
 }
 
-/** Two-column export: each state is Active or Inactive from EHR coverage alone; unresolved coverage stays explicit rather than reading as Inactive. */
-export function providerStateStatusRows(states: string[], active: string[] = [], coverageKnown = true) {
+/** States where NP practice is prohibited; physicians practice independently there. */
+const MD_DO_ONLY_STATES = new Set(['AL', 'GA', 'IN', 'MO', 'MS', 'SC', 'TN', 'LA']);
+
+/** Two-column export with exactly three values: MD/DO only (NP in an NP-prohibited state), else Active or Inactive from EHR coverage. Anything not shown active, unresolved coverage included, is Inactive by ClinOps request. */
+export function providerStateStatusRows(
+  provider: { profession?: string | null; credentials?: string | null },
+  states: string[], active: string[] = [],
+) {
+  const role = normalizeRole(provider.profession);
+  const np = !isIndependentPhysician(provider) && !isNonNpBehavioralRole(provider)
+    && (['np', 'apn', 'aprn', 'npp', 'nurse practitioner', 'nurse practitioner, certified'].includes(role)
+      || (!role && /\b(np|aprn|fnp|agpcnp)\b/i.test(provider.credentials ?? '')));
   const activeSet = new Set(active);
   return [...new Set(states)].sort().map(state => ({
     State: state,
-    Status: activeSet.has(state) ? 'Active' : coverageKnown ? 'Inactive' : 'EHR status unavailable',
+    Status: np && MD_DO_ONLY_STATES.has(state) ? 'MD/DO only' : activeSet.has(state) ? 'Active' : 'Inactive',
   }));
 }

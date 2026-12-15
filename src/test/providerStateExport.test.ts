@@ -54,15 +54,19 @@ describe('Provider Licenses export', () => {
 });
 
 describe('Provider state status export', () => {
-  it('writes Active for EHR-active states and Inactive for the rest', () => {
-    expect(providerStateStatusRows(['PA', 'AR', 'NC', 'AL'], ['PA', 'AL'])).toEqual([
-      { State: 'AL', Status: 'Active' },
+  it('writes only Active, Inactive or MD/DO only for an NP', () => {
+    expect(providerStateStatusRows(provider, ['PA', 'AR', 'NC', 'AL'], ['PA', 'AL'])).toEqual([
+      { State: 'AL', Status: 'MD/DO only' },
       { State: 'AR', Status: 'Inactive' },
       { State: 'NC', Status: 'Inactive' },
       { State: 'PA', Status: 'Active' },
     ]);
   });
-  it('does not call a state Inactive when EHR coverage is unresolved', () => {
-    expect(providerStateStatusRows(['AR'], [], false)).toEqual([{ State: 'AR', Status: 'EHR status unavailable' }]);
+  it('writes Active or Inactive for physicians, including MD/DO-only states', () => {
+    expect(providerStateStatusRows({ ...provider, profession: 'DO' }, ['AL', 'GA', 'PA'], ['AL', 'PA'])).toEqual([
+      { State: 'AL', Status: 'Active' },
+      { State: 'GA', Status: 'Inactive' },
+      { State: 'PA', Status: 'Active' },
+    ]);
   });
 });
