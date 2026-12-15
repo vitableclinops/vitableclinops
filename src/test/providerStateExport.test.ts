@@ -54,41 +54,15 @@ describe('Provider Licenses export', () => {
 });
 
 describe('Provider state status export', () => {
-  it('marks states with a current agreement Collaborative Agreement and all others Independent', () => {
-    const rows = providerStateStatusRows(provider, ['PA', 'AR', 'NC'], [
-      { profileId: 'np', state: 'AR', status: 'active', document: 'https://example.org/agreement' },
-      { profileId: 'np', state: 'PA', status: 'terminated', document: 'https://example.org/old' },
-      { profileId: 'other', state: 'NC', status: 'active', document: '' },
-    ], ['PA', 'AR', 'NC'], day);
-    expect(rows).toEqual([
-      { State: 'AR', Status: 'Collaborative Agreement' },
-      { State: 'NC', Status: 'Independent' },
-      { State: 'PA', Status: 'Independent' },
+  it('writes Active for EHR-active states and Inactive for the rest', () => {
+    expect(providerStateStatusRows(['PA', 'AR', 'NC', 'AL'], ['PA', 'AL'])).toEqual([
+      { State: 'AL', Status: 'Active' },
+      { State: 'AR', Status: 'Inactive' },
+      { State: 'NC', Status: 'Inactive' },
+      { State: 'PA', Status: 'Active' },
     ]);
   });
-  it('ignores agreements outside their dates', () => {
-    const rows = providerStateStatusRows(provider, ['AR'], [
-      { profileId: 'np', state: 'AR', status: 'active', start: '2027-01-01', document: '' },
-    ], ['AR'], day);
-    expect(rows).toEqual([{ State: 'AR', Status: 'Independent' }]);
-  });
-  it('marks NP-prohibited states MD/DO Only for NPs but not for physicians', () => {
-    expect(providerStateStatusRows(provider, ['AL', 'GA', 'AR'], [], ['AL', 'GA', 'AR'], day)).toEqual([
-      { State: 'AL', Status: 'MD/DO Only' },
-      { State: 'AR', Status: 'Independent' },
-      { State: 'GA', Status: 'MD/DO Only' },
-    ]);
-    expect(providerStateStatusRows({ ...provider, profession: 'DO' }, ['AL'], [], ['AL'], day))
-      .toEqual([{ State: 'AL', Status: 'Independent' }]);
-  });
-  it('marks licensed states without EHR activity Not active in EHR', () => {
-    const rows = providerStateStatusRows(provider, ['PA', 'AR', 'NC'], [
-      { profileId: 'np', state: 'NC', status: 'active', document: 'https://example.org/agreement' },
-    ], ['PA'], day);
-    expect(rows).toEqual([
-      { State: 'AR', Status: 'Not active in EHR' },
-      { State: 'NC', Status: 'Collaborative Agreement' },
-      { State: 'PA', Status: 'Independent' },
-    ]);
+  it('does not call a state Inactive when EHR coverage is unresolved', () => {
+    expect(providerStateStatusRows(['AR'], [], false)).toEqual([{ State: 'AR', Status: 'EHR status unavailable' }]);
   });
 });

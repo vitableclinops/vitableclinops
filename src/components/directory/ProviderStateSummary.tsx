@@ -42,7 +42,7 @@ export function ProviderStateSummary({ provider }: { provider: Profile }) {
   const exportStates = (kind: 'status' | 'requirements') => {
     if (!audit.data) return;
     const rows: Record<string, string>[] = kind === 'status'
-      ? providerStateStatusRows(provider, [...licensed, ...active], audit.data.agreements, active)
+      ? providerStateStatusRows([...licensed, ...active], active, coverageKnown)
       : providerStateExportRows(provider, licensed, active, coverageKnown, audit.data).map(({ Provider: _provider, ...row }) => row);
     if (!rows.length) return;
     const sheet = XLSX.utils.json_to_sheet(rows);
