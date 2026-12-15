@@ -22,6 +22,14 @@ describe('Provider Licenses export', () => {
     expect(rows[0]['Requirements fulfilled']).toBe('Signed Collab Agreement; Prescriptive authority');
     expect(rows[0]['Outstanding requirements']).toContain('Collab Agreement registered with state board');
   });
+  it('says all requirements are met only when nothing is outstanding', () => {
+    const license = { profileId: 'np', state: 'AK', status: 'active', expiration: '2027-12-31' };
+    const met = providerStateExportRows(provider, ['AK'], ['AK'], true, { ...empty, sheetLicenses: [license] }, day)[0];
+    expect([met['All requirements met'], met['Outstanding requirements']]).toEqual(['Yes', 'None']);
+    const unmet = providerStateExportRows(provider, ['AR'], ['AR'], true, { ...empty, sheetLicenses: [{ ...license, state: 'AR' }] }, day)[0];
+    expect(unmet['All requirements met']).toBe('No');
+    expect(unmet['Outstanding requirements']).not.toBe('None');
+  });
   it('does not count expired or another provider’s proof', () => {
     const rows = providerStateExportRows(provider, ['AR'], [], true, { ...empty,
       requirementProofs: [{ ...proof('AR', 'rx_authority'), expiration_date: '2026-11-08' }, { ...proof('AR', 'board_registration'), profile_id: 'other' }],

@@ -52,13 +52,15 @@ export function providerStateExportRows(
         || (state !== 'PA' && hasPrescriptiveAuthority(provider.id, state, evidence.authorityEvidence, day)))) fulfilled.push('Prescriptive authority');
     }
     const outstanding = reviews.find(r => r.state === state)?.reason;
+    const missing = [licenseStatus === 'unknown' ? 'License status unconfirmed' : licenseStatus === 'invalid' ? 'Active license required' : '', outstanding ?? ''].filter(Boolean).join('; ');
     return {
       Provider: provider.full_name ?? '',
       State: state,
       'EHR status': active.includes(state) ? 'Active states in EHR' : coverageKnown ? 'Licensed but not active in EHR' : 'EHR status unavailable',
       'State requirements': np ? stateRequirementSummary(state, rule?.collab_requirement_type, rule?.ca_required) : 'NP requirements not applicable; active license required for licensed professions',
       'Requirements fulfilled': [...new Set(fulfilled)].join('; ') || 'No fulfilled requirements confirmed on record',
-      'Outstanding requirements': [licenseStatus === 'unknown' ? 'License status unconfirmed' : licenseStatus === 'invalid' ? 'Active license required' : '', outstanding ?? ''].filter(Boolean).join('; ') || 'None',
+      'All requirements met': missing ? 'No' : 'Yes',
+      'Outstanding requirements': missing || 'None',
     };
   });
 }

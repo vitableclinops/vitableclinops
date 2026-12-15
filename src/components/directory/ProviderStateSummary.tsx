@@ -9,7 +9,8 @@ import { CopyValueButton } from './CopyValueButton';
 import { Button } from '@/components/ui/button';
 import { Download } from 'lucide-react';
 import { useActiveStateAgreementAudit } from '@/hooks/useActiveStateAgreementAudit';
-import { providerStateStatusRows } from '@/lib/providerStateExport';
+import { providerStateExportRows, providerStateStatusRows } from '@/lib/providerStateExport';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import * as XLSX from 'xlsx';
 
 type Profile = Parameters<typeof pcpCellFor>[0] & { full_name?: string | null };
@@ -38,20 +39,23 @@ export function ProviderStateSummary({ provider }: { provider: Profile }) {
   const coverageKnown = cell.kind === 'states' || cell.kind === 'none_returned' || (cell.kind === 'needs_review' && active.length > 0);
   const notActive = coverageKnown ? licensedNotActiveStates(licensed, active) : [];
 
-  const exportStates = () => {
+  const exportStates = (kind: 'status' | 'requirements') => {
     if (!audit.data) return;
-    const rows = providerStateStatusRows(provider, [...licensed, ...active], audit.data.agreements, active);
+    const rows: Record<string, string>[] = kind === 'status'
+      ? providerStateStatusRows(provider, [...licensed, ...active], audit.data.agreements, active)
+      : providerStateExportRows(provider, licensed, active, coverageKnown, audit.data).map(({ Provider: _provider, ...row }) => row);
     if (!rows.length) return;
     const sheet = XLSX.utils.json_to_sheet(rows);
-    sheet['!cols'] = [{ wch: 8 }, { wch: 24 }];
+    sheet['!cols'] = kind === 'status' ? [{ wch: 8 }, { wch: 24 }]
+      : [{ wch: 8 }, { wch: 30 }, { wch: 60 }, { wch: 50 }, { wch: 20 }, { wch: 60 }];
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, sheet, 'States');
+    XLSX.utils.book_append_sheet(workbook, sheet, kind === 'status' ? 'States' : 'State requirements');
     const bytes = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
     const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${(provider.full_name || 'provider').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')}-states.xlsx`;
+    link.download = `${(provider.full_name || 'provider').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')}-${kind === 'status' ? 'states' : 'state-requirements'}.xlsx`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -79,10 +83,18 @@ export function ProviderStateSummary({ provider }: { provider: Profile }) {
       <div className="rounded-lg border bg-muted/40 p-3 flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold">Total # of Licenses:</span>
         <span className="text-lg font-bold">{new Set([...licensed, ...active]).size}</span>
-        <Button variant="outline" size="sm" className="sm:ml-auto" onClick={exportStates}
-          disabled={!audit.data || audit.isFetching || audit.isError || (!licensed.length && !active.length)}>
-          <Download className="h-4 w-4 mr-2" />Export spreadsheet
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="sm:ml-auto"
+              disabled={!audit.data || audit.isFetching || audit.isError || (!licensed.length && !active.length)}>
+              <Download className="h-4 w-4 mr-2" />Export spreadsheet
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => exportStates('status')}>Export active/inactive status</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => exportStates('requirements')}>Export state requirement status</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       {audit.isError && <p className="text-sm text-destructive">Requirements could not load. <Button variant="link" size="sm" onClick={() => audit.refetch()}>Retry</Button></p>}
 
