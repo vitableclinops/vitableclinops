@@ -218,6 +218,13 @@
       "when": 1795445332499,
       "tag": "0030_restrict_homebase_sync_token",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797533066119,
+      "tag": "0031_add_provider_offboarding_reason",
+      "breakpoints": true
     }
   ]
 }

@@ -80,6 +80,7 @@ interface FullProvider {
   employment_end_date: string | null;
   employment_offer_date: string | null;
   employment_status: string | null;
+  offboarding_reason: string | null;
   employment_type: string | null;
   agency_id: string | null;
   primary_specialty: string | null;

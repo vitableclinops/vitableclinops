@@ -35,6 +35,8 @@ import { isIndependentPhysician } from '@/lib/clinicianRoles';
 import { useDirectoryProfileWarnings } from '@/hooks/useDirectoryProfileWarnings';
 import { ProviderStateSummary } from './ProviderStateSummary';
 import { ProviderDocumentsByState } from './ProviderDocumentsByState';
+import { OffboardingDetailsDialog } from './OffboardingDetailsDialog';
+import { offboardingDetailsError, offboardingReasonLabel, type OffboardingReason } from '@/lib/offboarding';
 
 const PROFESSION_OPTIONS = [
   'NP',
@@ -78,6 +80,7 @@ interface FullProvider {
   employment_end_date: string | null;
   employment_offer_date: string | null;
   employment_status: string | null;
+  offboarding_reason: string | null;
   employment_type: string | null;
   agency_id: string | null;
   primary_specialty: string | null;
@@ -190,6 +193,7 @@ export const ProviderDetailModal = ({ provider, onClose, onSaved }: ProviderDeta
   const queryClient = useQueryClient();
   const { user, profile } = useAuth();
   const [isEditing, setIsEditing] = useState(false);
+  const [offboardingPromptOpen, setOffboardingPromptOpen] = useState(false);
   const [formData, setFormData] = useState<Record<string, any>>({});
   const [uploadTarget, setUploadTarget] = useState<any | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -367,6 +371,7 @@ export const ProviderDetailModal = ({ provider, onClose, onSaved }: ProviderDeta
       emergency_contact_name: provider.emergency_contact_name,
       emergency_contact_phone: provider.emergency_contact_phone,
       employment_status: provider.employment_status,
+      offboarding_reason: provider.offboarding_reason,
       employment_type: provider.employment_type,
       agency_id: provider.agency_id,
       employment_offer_date: provider.employment_offer_date,
@@ -383,11 +388,45 @@ export const ProviderDetailModal = ({ provider, onClose, onSaved }: ProviderDeta
 
   const cancelEditing = () => {
     setIsEditing(false);
+    setOffboardingPromptOpen(false);
     setFormData({});
   };
 
   const handleChange = (field: string, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value || null }));
+  };
+
+  const handleEmploymentStatusChange = (status: string) => {
+    if (isOffboarded(status) && !isOffboarded(formData.employment_status)) {
+      setOffboardingPromptOpen(true);
+      return;
+    }
+    setFormData(prev => ({
+      ...prev,
+      employment_status: status,
+      ...(isOffboarded(status) ? {} : { offboarding_reason: null }),
+    }));
+  };
+
+  const handleOffboardingDetails = (date: string, reason: OffboardingReason) => {
+    setFormData(prev => ({
+      ...prev,
+      employment_status: 'termed',
+      employment_end_date: date,
+      offboarding_reason: reason,
+    }));
+    setOffboardingPromptOpen(false);
+  };
+
+  const handleSave = () => {
+    if (isOffboarded(formData.employment_status) && offboardingDetailsError(
+      formData.employment_end_date,
+      formData.offboarding_reason,
+    )) {
+      setOffboardingPromptOpen(true);
+      return;
+    }
+    saveMutation.mutate();
   };
 
 
@@ -435,7 +474,7 @@ export const ProviderDetailModal = ({ provider, onClose, onSaved }: ProviderDeta
                   <Button size="sm" variant="ghost" onClick={cancelEditing}>
                     <X className="h-4 w-4 mr-1" /> Cancel
                   </Button>
-                  <Button size="sm" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
+                  <Button size="sm" onClick={handleSave} disabled={saveMutation.isPending}>
                     <Save className="h-4 w-4 mr-1" /> Save
                   </Button>
                 </>
@@ -701,8 +740,8 @@ export const ProviderDetailModal = ({ provider, onClose, onSaved }: ProviderDeta
                 <>
                   <div>
                     <p className="text-xs text-muted-foreground mb-1">Employment Status</p>
-                    <Select value={formData.employment_status || ''} onValueChange={(v) => handleChange('employment_status', v)}>
-                      <SelectTrigger className="h-8 text-sm">
+                    <Select value={formData.employment_status || ''} onValueChange={handleEmploymentStatusChange}>
+                      <SelectTrigger className="h-8 text-sm" aria-label="Employment Status">
                         <SelectValue placeholder="Select status" />
                       </SelectTrigger>
                       <SelectContent>
@@ -748,7 +787,25 @@ export const ProviderDetailModal = ({ provider, onClose, onSaved }: ProviderDeta
                   )}
                   <EditableField label="Offer Date" value={formData.employment_offer_date} field="employment_offer_date" onChange={handleChange} type="date" />
                   <EditableField label="Start Date" value={formData.employment_start_date} field="employment_start_date" onChange={handleChange} type="date" />
-                   <EditableField label="End Date" value={formData.employment_end_date} field="employment_end_date" onChange={handleChange} type="date" />
+                  {isOffboarded(formData.employment_status) ? (
+                    <>
+                      <EditableField label="Date Offboarded" value={formData.employment_end_date} field="employment_end_date" onChange={handleChange} type="date" />
+                      <div>
+                        <p className="text-xs text-muted-foreground mb-1">Reason Offboarded</p>
+                        <Select value={formData.offboarding_reason || ''} onValueChange={value => handleChange('offboarding_reason', value)}>
+                          <SelectTrigger className="h-8 text-sm" aria-label="Reason offboarded">
+                            <SelectValue placeholder="Select a reason" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="voluntary_resignation">Voluntary resignation</SelectItem>
+                            <SelectItem value="company_termination">Company termination</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </>
+                  ) : (
+                    <EditableField label="End Date" value={formData.employment_end_date} field="employment_end_date" onChange={handleChange} type="date" />
+                  )}
                   <div>
                     <p className="text-xs text-muted-foreground mb-1">Pod Lead</p>
                     <Select value={formData.pod_lead_id || 'none'} onValueChange={(v) => handleChange('pod_lead_id', v === 'none' ? null : v)}>
@@ -786,8 +843,11 @@ export const ProviderDetailModal = ({ provider, onClose, onSaved }: ProviderDeta
                   )}
                   <InfoRow label="Offer Date" value={formatDate(provider.employment_offer_date)} />
                   <InfoRow label="Start Date" value={formatDate(provider.employment_start_date)} />
-                  {provider.employment_status === 'termed' && (
-                    <InfoRow label="End Date" value={formatDate(provider.employment_end_date)} />
+                  {isOffboarded(provider.employment_status) && (
+                    <>
+                      <InfoRow label="Date Offboarded" value={formatDate(provider.employment_end_date)} />
+                      <InfoRow label="Reason Offboarded" value={offboardingReasonLabel(provider.offboarding_reason)} />
+                    </>
                   )}
                    <InfoRow label="Profile Created" value={formatDate(provider.created_at)} />
                   <InfoRow label="Pod Lead" value={podLeads.find(pl => pl.id === provider.pod_lead_id)?.full_name || 'Not Assigned'} />
@@ -858,6 +918,16 @@ export const ProviderDetailModal = ({ provider, onClose, onSaved }: ProviderDeta
           )}
         </DialogContent>
       </Dialog>
+
+      {offboardingPromptOpen && (
+        <OffboardingDetailsDialog
+          providerName={directoryDisplayName(provider)}
+          initialDate={formData.employment_end_date}
+          initialReason={formData.offboarding_reason}
+          onCancel={() => setOffboardingPromptOpen(false)}
+          onConfirm={handleOffboardingDetails}
+        />
+      )}
     </Dialog>
   );
 };

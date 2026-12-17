@@ -3825,6 +3825,7 @@ export type Database = {
           min_patient_age: string | null
           notes: string | null
           npi_number: string | null
+          offboarding_reason: string | null
           onboarding_completed: boolean | null
           onboarding_completed_at: string | null
           patient_age_preference: string | null
@@ -3890,6 +3891,7 @@ export type Database = {
           min_patient_age?: string | null
           notes?: string | null
           npi_number?: string | null
+          offboarding_reason?: string | null
           onboarding_completed?: boolean | null
           onboarding_completed_at?: string | null
           patient_age_preference?: string | null
@@ -3954,6 +3956,7 @@ export type Database = {
           min_patient_age?: string | null
           notes?: string | null
           npi_number?: string | null
+          offboarding_reason?: string | null
           onboarding_completed?: boolean | null
           onboarding_completed_at?: string | null
           patient_age_preference?: string | null
