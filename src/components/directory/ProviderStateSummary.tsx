@@ -12,6 +12,8 @@ import { useActiveStateAgreementAudit } from '@/hooks/useActiveStateAgreementAud
 import { providerStateExportRows, providerStateStatusRows } from '@/lib/providerStateExport';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import * as XLSX from 'xlsx';
+import { useDirectoryLocalStates } from '@/hooks/useDirectoryLocalStates';
+import { mergeDirectoryLicensedStates } from '@/lib/directoryLicensedStates';
 
 type Profile = Parameters<typeof pcpCellFor>[0] & { full_name?: string | null };
 
@@ -20,9 +22,11 @@ export function ProviderStateSummary({ provider }: { provider: Profile }) {
   const { data: coverage, isLoading: covLoading } = usePcpCoverage(true);
   const { data: medallion, isLoading: medLoading } = useMedallionDirectoryData(true);
   const { data: external } = useExternalDirectoryData(true);
+  const local = useDirectoryLocalStates();
   const audit = useActiveStateAgreementAudit(true);
 
-  if (covLoading || medLoading) return <p className="text-sm text-muted-foreground">Loading states…</p>;
+  if (covLoading || medLoading || local.isLoading) return <p className="text-sm text-muted-foreground">Loading states…</p>;
+  if (local.isError) return <p className="text-sm text-destructive">Saved states could not load. <Button variant="link" size="sm" onClick={() => local.refetch()}>Retry</Button></p>;
 
   const cell = pcpCellFor(provider, coverage);
   let licensed = activeLicensedStates(medallion?.licensesByProfile.get(provider.id));
@@ -35,6 +39,7 @@ export function ProviderStateSummary({ provider }: { provider: Profile }) {
       incomplete = s.incomplete;
     }
   }
+  licensed = mergeDirectoryLicensedStates(licensed, local.data?.get(provider.id));
   const active = [...new Set(cell.states)].sort();
   const coverageKnown = cell.kind === 'states' || cell.kind === 'none_returned' || (cell.kind === 'needs_review' && active.length > 0);
   const notActive = coverageKnown ? licensedNotActiveStates(licensed, active) : [];

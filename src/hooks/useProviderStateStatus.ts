@@ -282,6 +282,7 @@ export function useUpdateActivationStatus() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['provider-state-status'] });
+      queryClient.invalidateQueries({ queryKey: ['provider_directory_state_map'] });
       toast({ title: 'Activation status updated' });
     },
     onError: (error: Error) => {

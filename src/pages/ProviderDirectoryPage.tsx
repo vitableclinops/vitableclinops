@@ -48,6 +48,8 @@ import { useDisplayedSourcesRefreshed, formatEasternDateTime } from '@/hooks/use
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import type { Provider } from '@/types';
+import { useDirectoryLocalStates } from '@/hooks/useDirectoryLocalStates';
+import { mergeDirectoryLicensedStates } from '@/lib/directoryLicensedStates';
 
 interface FullProvider {
   id: string;
@@ -260,31 +262,22 @@ const ProviderDirectoryPage = () => {
     }
   };
 
-  // Provider → set of licensed state abbreviations, derived from
-  // provider_state_status (the source of truth that replaced the old
-  // actively_licensed_states column on profiles).
-  const { data: providerStateMap } = useQuery({
-    queryKey: ['provider_directory_state_map'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('provider_state_status')
-        .select('provider_id, state_abbreviation');
-      if (error) throw error;
-      const map = new Map<string, Set<string>>();
-      for (const row of data ?? []) {
-        if (!row.state_abbreviation || !row.provider_id) continue;
-        if (!map.has(row.provider_id)) map.set(row.provider_id, new Set());
-        map.get(row.provider_id)!.add(row.state_abbreviation);
-      }
-      return map;
-    },
-    staleTime: 5 * 60_000,
-  });
+  const localStates = useDirectoryLocalStates(isAdmin);
 
   // Medallion-sourced licensed states / languages for linked providers
   const { data: medallion } = useMedallionDirectoryData(isAdmin);
   const { data: external } = useExternalDirectoryData(isAdmin);
   const { data: pcpCoverage, isLoading: pcpCoverageLoading } = usePcpCoverage(isAdmin);
+  const providerStateMap = useMemo(() => {
+    const map = new Map<string, Set<string>>(localStates.data);
+    for (const p of providers) {
+      const ext = !medallion?.byProfile.get(p.id) ? external?.byProfile.get(p.id) : undefined;
+      map.set(p.id, new Set(mergeDirectoryLicensedStates(map.get(p.id),
+        activeLicensedStates(medallion?.licensesByProfile.get(p.id)),
+        ext ? summarizeLicenses(ext.licenses, ext.licenseInventory).states : [])));
+    }
+    return map;
+  }, [localStates.data, medallion, external, providers]);
 
   // Provider readiness data for management tab
 
@@ -472,17 +465,16 @@ const ProviderDirectoryPage = () => {
     employment_type: (p as FullProvider).employment_type || null,
     agency_name: (p as FullProvider).agency_id ? (agencyMap.get((p as FullProvider).agency_id!) || null) : null,
     actively_licensed_states: (() => {
-      const st = activeLicensedStates(medallion?.licensesByProfile.get(p.id));
+      const st = [...(providerStateMap.get(p.id) ?? [])];
       const coverage = pcpCellFor(p, pcpCoverageLoading ? undefined : pcpCoverage);
-      if (st.length) return licensedNotActiveLabel(st, coverage);
       // Agency-imported providers: validated license rows only; incomplete inventories say so.
       const ext = !medallion?.byProfile.get(p.id) ? external?.byProfile.get(p.id) : undefined;
       if (ext) {
         const summary = summarizeLicenses(ext.licenses, ext.licenseInventory);
-        const label = licensedNotActiveLabel(summary.states, coverage);
+        const label = licensedNotActiveLabel(st, coverage);
         return summary.incomplete ? `${label || 'No validated licenses'} · inventory incomplete` : label;
       }
-      return null;
+      return licensedNotActiveLabel(st, coverage);
     })(),
     pcp_coverage: isOffboarded(p.employment_status) ? { kind: 'not_applicable', text: 'Offboarded', states: [], detail: 'Offboarded — current EHR coverage review not required' } : isAdmin
       ? pcpCellFor(p, pcpCoverageLoading ? undefined : pcpCoverage)
@@ -601,6 +593,7 @@ const ProviderDirectoryPage = () => {
 
           {/* Tabs for Admin */}
           {isAdmin && agreementAuditError && <p className="mb-3 text-destructive">Agreement checks unavailable. Existing provider flags may not include missing agreements.</p>}
+          {isAdmin && localStates.isError && <p className="mb-3 text-destructive">Saved provider states could not load; licensed-state lists may be incomplete. <Button variant="link" size="sm" onClick={() => localStates.refetch()}>Retry</Button></p>}
           {isAdmin && <ProviderFlagAlerts
             providers={flaggedProviders}
             onFindProfile={() => setFlagLookupOpen(true)}
