@@ -13,16 +13,20 @@ import { providerStateExportRows, providerStateStatusRows } from '@/lib/provider
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import * as XLSX from 'xlsx';
 import { useDirectoryLocalStates } from '@/hooks/useDirectoryLocalStates';
-import { mergeDirectoryLicensedStates } from '@/lib/directoryLicensedStates';
+import { localDirectoryStateMap, mergeDirectoryLicensedStates } from '@/lib/directoryLicensedStates';
+import { useDirectoryProviderLicenses } from '@/hooks/useDirectoryProviderLicenses';
+import { directoryLicenseNumbers } from '@/lib/directoryLicenseNumbers';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 type Profile = Parameters<typeof pcpCellFor>[0] & { full_name?: string | null };
 
 /** Licenses-tab summary: EHR-active states vs licensed-but-not-active, from the same live sources as States & Compliance. */
 export function ProviderStateSummary({ provider }: { provider: Profile }) {
   const { data: coverage, isLoading: covLoading } = usePcpCoverage(true);
-  const { data: medallion, isLoading: medLoading } = useMedallionDirectoryData(true);
-  const { data: external } = useExternalDirectoryData(true);
+  const { data: medallion, isLoading: medLoading, isError: medError } = useMedallionDirectoryData(true);
+  const { data: external, isLoading: extLoading, isError: extError } = useExternalDirectoryData(true);
   const local = useDirectoryLocalStates();
+  const localLicenses = useDirectoryProviderLicenses(provider.id);
   const audit = useActiveStateAgreementAudit(true);
 
   if (covLoading || medLoading || local.isLoading) return <p className="text-sm text-muted-foreground">Loading states…</p>;
@@ -43,6 +47,13 @@ export function ProviderStateSummary({ provider }: { provider: Profile }) {
   const active = [...new Set(cell.states)].sort();
   const coverageKnown = cell.kind === 'states' || cell.kind === 'none_returned' || (cell.kind === 'needs_review' && active.length > 0);
   const notActive = coverageKnown ? licensedNotActiveStates(licensed, active) : [];
+  const licenseNumbers = directoryLicenseNumbers([...licensed, ...active], [
+    ...(medallion?.licensesByProfile.get(provider.id) ?? []).filter(l => l.status === 'active'),
+    ...(external?.byProfile.get(provider.id)?.licenses ?? []).filter(l =>
+      l.registration === 'state' && l.status === 'active' && l.verification_status === 'verified'),
+    ...(localLicenses.data ?? []).filter(l => localDirectoryStateMap([], [l]).has(provider.id))
+      .map(l => ({ state: l.state_abbreviation, license_number: l.license_number })),
+  ]);
 
   const exportStates = (kind: 'status' | 'requirements') => {
     if (!audit.data) return;
@@ -108,6 +119,25 @@ export function ProviderStateSummary({ provider }: { provider: Profile }) {
       <Row title="Licensed but not active in EHR" states={notActive} tone="muted"
         empty={!coverageKnown ? 'Unavailable until EHR coverage can be matched' : licensed.length ? 'None — active in every licensed state' : 'No licenses on record'} />
       {incomplete && <p className="text-xs text-muted-foreground">Agency license list is incomplete.</p>}
+      <div className="rounded-lg border p-3 space-y-2">
+        <h4 className="text-sm font-semibold">License numbers</h4>
+        {localLicenses.isLoading || extLoading ? <p className="text-sm text-muted-foreground">Loading license numbers…</p>
+          : localLicenses.isError || extError || medError ? <p className="text-sm text-destructive">License numbers could not fully load. Please try again.</p>
+          : licenseNumbers.length ? (
+            <Table aria-label="Provider license numbers">
+              <TableHeader><TableRow><TableHead>State</TableHead><TableHead>License number</TableHead></TableRow></TableHeader>
+              <TableBody>{licenseNumbers.map(({ state, numbers }) => (
+                <TableRow key={state}>
+                  <TableCell className="font-mono">{state}</TableCell>
+                  <TableCell>{numbers.length ? <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono break-all">{numbers.join(', ')}</span>
+                    <CopyValueButton value={numbers.join(', ')} />
+                  </div> : <span className="text-muted-foreground">Not on record</span>}</TableCell>
+                </TableRow>
+              ))}</TableBody>
+            </Table>
+          ) : <p className="text-sm text-muted-foreground">No licenses on record</p>}
+      </div>
     </div>
   );
 }
